@@ -5,7 +5,7 @@ from .views import RepositoryViewSet
 
 router = DefaultRouter()
 router.register(
-    r"repositories",
+    "",
     RepositoryViewSet,
     basename="repository"
 )

@@ -33,6 +33,5 @@ class RepositoryCreateSerializer(serializers.ModelSerializer):
         fields = [
             "name",
             "description",
-            "local_path",
             "default_branch",
         ]

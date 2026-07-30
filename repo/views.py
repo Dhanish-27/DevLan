@@ -2,7 +2,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-
+from django.conf import settings
 from .models import Repository
 from .serializers import (
     RepositoryCreateSerializer,
@@ -28,11 +28,22 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         """
         Initialize a Git repository and save its metadata.
         """
-        local_path = serializer.validated_data["local_path"]
+        repo_name = serializer.validated_data["name"]
 
-        GitService.init_repository(local_path)
+        # Ensure the repositories root exists
+        settings.REPOSITORIES_ROOT.mkdir(parents=True, exist_ok=True)
 
-        serializer.save(owner=self.request.user)
+        # Generate the repository path automatically
+        local_path = settings.REPOSITORIES_ROOT / repo_name
+
+        # Initialize the Git repository
+        GitService.init_repository(str(local_path))
+
+        # Save the repository metadata
+        serializer.save(
+            owner=self.request.user,
+            local_path=str(local_path)
+        )
 
     @action(detail=True, methods=["get"])
     def status(self, request, pk=None):
