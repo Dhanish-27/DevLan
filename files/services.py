@@ -11,7 +11,7 @@ class FileService:
     @staticmethod
     def get_repository_path(repository_id):
         repository = get_object_or_404(Repository, id=repository_id)
-        return Path(repository.local_path)
+        return Path(repository.path)
 
     @staticmethod
     def get_absolute_path(repository_id, relative_path=""):
