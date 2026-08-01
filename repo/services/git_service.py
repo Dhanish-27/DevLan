@@ -9,10 +9,10 @@ class GitService:
     @staticmethod
     def init_repository(path: str) -> Repo:
         """
-        Initialize a new Git repository.
+        Initialize a new bare Git repository.
 
         Args:
-            path: Absolute path where the repository should be created.
+            path: Absolute path where the bare repository should be created.
 
         Returns:
             Repo instance.
@@ -20,7 +20,11 @@ class GitService:
         path = Path(path)
         path.mkdir(parents=True, exist_ok=True)
 
-        return Repo.init(path)
+        repo = Repo.init(path, bare=True)
+        # Enable git push over HTTP
+        with repo.config_writer() as cw:
+            cw.set_value("http", "receivepack", "true")
+        return repo
 
     @staticmethod
     def open_repository(path: str) -> Repo:
@@ -95,3 +99,37 @@ class GitService:
 
         return commits
 
+    @staticmethod
+    def get_tree(path: str, branch: str = "main", folder_path: str = "") -> list[dict]:
+        """
+        Get the directory listing for a specific branch and folder path.
+        """
+        repo = GitService.open_repository(path)
+        try:
+            tree = repo.tree(branch)
+        except Exception:
+            # Branch might not exist yet (empty repo)
+            return []
+
+        # Traverse to the subfolder if specified
+        if folder_path:
+            parts = folder_path.strip("/").split("/")
+            for part in parts:
+                if part:
+                    try:
+                        tree = tree / part
+                    except KeyError:
+                        return [] # Folder not found
+        
+        items = []
+        for item in tree:
+            items.append({
+                "name": item.name,
+                "path": item.path,
+                "type": "blob" if item.type == "blob" else "tree",
+                "size": item.size if item.type == "blob" else 0,
+            })
+        
+        # Sort so directories come first
+        items.sort(key=lambda x: (0 if x["type"] == "tree" else 1, x["name"]))
+        return items

@@ -6,8 +6,8 @@ class Repository(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True)
 
-    # Absolute path to the local Git repository
-    local_path = models.CharField(max_length=500, unique=True)
+    # Absolute path to the bare Git repository on the server
+    path = models.CharField(max_length=500, unique=True)
 
     # Default branch (main/master)
     default_branch = models.CharField(max_length=100, default="main")

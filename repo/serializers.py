@@ -12,7 +12,7 @@ class RepositorySerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
-            "local_path",
+            "path",
             "default_branch",
             "owner",
             "is_favorite",

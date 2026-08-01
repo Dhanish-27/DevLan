@@ -16,9 +16,13 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path,include
+from repo.views_git_http import git_http_backend
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path("api/accounts/",include("accounts.urls")),
     path("api/repositories/", include("repo.urls")),
+    path("api/files/", include("files.urls")),
+    # Git Smart HTTP routes
+    path("git/<str:username>/<str:repo_name>.git/<path:path>", git_http_backend),
 ]
