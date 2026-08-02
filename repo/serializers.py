@@ -5,6 +5,7 @@ from .models import Repository
 
 class RepositorySerializer(serializers.ModelSerializer):
     owner = serializers.ReadOnlyField(source="owner.username")
+    clone_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Repository
@@ -13,6 +14,7 @@ class RepositorySerializer(serializers.ModelSerializer):
             "name",
             "description",
             "path",
+            "clone_url",
             "default_branch",
             "owner",
             "is_favorite",
@@ -25,6 +27,12 @@ class RepositorySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_clone_url(self, obj):
+        path = obj.path.replace('\\', '/')
+        if not path.startswith('/'):
+            path = '/' + path
+        return f"file://{path}"
 
 
 class RepositoryCreateSerializer(serializers.ModelSerializer):
