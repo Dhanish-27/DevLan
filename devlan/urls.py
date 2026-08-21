@@ -24,5 +24,8 @@ urlpatterns = [
     path("api/repositories/", include("repo.urls")),
     path("api/files/", include("files.urls")),
     # Git Smart HTTP routes
+    path("git/<str:repo_name>.git/<path:path>", git_http_backend),
+    path("git/<str:repo_name>.git", git_http_backend, kwargs={"path": ""}),
     path("git/<str:username>/<str:repo_name>.git/<path:path>", git_http_backend),
+    path("git/<str:username>/<str:repo_name>.git", git_http_backend, kwargs={"path": ""}),
 ]

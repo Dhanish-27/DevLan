@@ -11,7 +11,7 @@ class FileService:
     @staticmethod
     def get_repository_path(repository_id):
         repository = get_object_or_404(Repository, id=repository_id)
-        return Path(repository.path)
+        return Path(repository.working_path)
 
     @staticmethod
     def get_absolute_path(repository_id, relative_path=""):
@@ -36,7 +36,7 @@ class FileService:
 
             if path.is_dir():
                 children = sorted(
-                    path.iterdir(),
+                    [child for child in path.iterdir() if child.name != '.git'],
                     key=lambda x: (x.is_file(), x.name.lower())
                 )
                 node["children"] = [build_tree(child) for child in children]

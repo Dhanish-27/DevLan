@@ -7,7 +7,8 @@ class Repository(models.Model):
     description = models.TextField(blank=True)
 
     # Absolute path to the bare Git repository on the server
-    path = models.CharField(max_length=500, unique=True)
+    bare_path = models.CharField(max_length=500, unique=True)
+    working_path = models.CharField(max_length=500, unique=True)
 
     # Default branch (main/master)
     default_branch = models.CharField(max_length=100, default="main")

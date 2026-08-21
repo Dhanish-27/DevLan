@@ -25,38 +25,33 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         return RepositorySerializer
 
     def perform_create(self, serializer):
-        """
-        Initialize a bare Git repository and save its metadata.
-        """
-        repo_name = serializer.validated_data["name"]
 
-        # Ensure the repositories root exists
-        settings.REPOSITORIES_ROOT.mkdir(parents=True, exist_ok=True)
-
-        # Generate the repository path automatically
-        repo_path = settings.REPOSITORIES_ROOT / f"{repo_name}.git"
-
-        GitService.init_repository(str(repo_path))
+        bare_path, working_path = GitService.create_repository(
+            repo_name=serializer.validated_data["name"],
+            repositories_root=settings.REPOSITORIES_ROOT
+        )
 
         serializer.save(
             owner=self.request.user,
-            path=str(repo_path)
+            bare_path=bare_path,
+            working_path=working_path,
         )
+
+    def perform_destroy(self, instance):
+        """
+        Deletes all filesystem representations of the repository (bare, working, worktrees)
+        and then removes the database record.
+        """
+        GitService.delete_repository(instance)
 
     @action(detail=True, methods=["get"])
     def status(self, request, pk=None):
         """
-        Get the current Git status. (Note: mostly for working trees, barely useful for bare repos)
+        Get the current Git status from the working repository.
         """
         repository = self.get_object()
 
-        # A bare repo doesn't have a working tree, so status will fail.
-        # Returning a placeholder.
-        data = {
-            "branch": "main",
-            "is_dirty": False,
-            "untracked_files": [],
-        }
+        data = GitService.get_status(repository.working_path)
 
         return Response(data)
 
@@ -67,7 +62,7 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         """
         repository = self.get_object()
 
-        data = GitService.get_branches(repository.path)
+        data = GitService.get_branches(repository.working_path)
 
         return Response(data)
 
@@ -78,7 +73,7 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         """
         repository = self.get_object()
 
-        data = GitService.get_recent_commits(repository.path)
+        data = GitService.get_recent_commits(repository.working_path)
 
         return Response(data)
 
@@ -90,7 +85,7 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         repository = self.get_object()
 
         try:
-            branch = GitService.get_current_branch(repository.path)
+            branch = GitService.get_current_branch(repository.working_path)
         except Exception:
             branch = repository.default_branch
 
@@ -109,5 +104,5 @@ class RepositoryViewSet(viewsets.ModelViewSet):
         branch = request.query_params.get("branch", repository.default_branch)
         folder_path = request.query_params.get("path", "")
 
-        data = GitService.get_tree(repository.path, branch, folder_path)
+        data = GitService.get_tree(repository.working_path, branch, folder_path)
         return Response(data)

@@ -2,11 +2,28 @@
 Django settings for Devlan project.
 """
 
+import socket
 from pathlib import Path
 from datetime import timedelta
 from decouple import config, Csv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def get_lan_ip():
+    """Dynamically determine the machine's local network IP address."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.5)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except Exception:
+            return "127.0.0.1"
 
 
 # -----------------------------------------------------------------------------
@@ -17,11 +34,21 @@ SECRET_KEY = config("SECRET_KEY")
 
 DEBUG = config("DEBUG", default=False, cast=bool)
 
-ALLOWED_HOSTS = config(
+DEVLAN_HOST = config("DEVLAN_HOST", default=None)
+DEVLAN_PORT = config("DEVLAN_PORT", default="8000")
+
+DEVLAN_LAN_IP = DEVLAN_HOST or get_lan_ip()
+
+_allowed_hosts_raw = config(
     "ALLOWED_HOSTS",
-    default="127.0.0.1,localhost",
+    default="127.0.0.1,localhost,0.0.0.0",
     cast=Csv(),
 )
+
+ALLOWED_HOSTS = list(_allowed_hosts_raw)
+for h in ["127.0.0.1", "localhost", "0.0.0.0", DEVLAN_LAN_IP]:
+    if h and h not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(h)
 
 
 # -----------------------------------------------------------------------------
@@ -163,11 +190,20 @@ SIMPLE_JWT = {
 # CORS
 # -----------------------------------------------------------------------------
 
-CORS_ALLOWED_ORIGINS = config(
+_cors_origins_raw = config(
     "CORS_ALLOWED_ORIGINS",
     default="http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
     cast=Csv(),
 )
+
+CORS_ALLOWED_ORIGINS = list(_cors_origins_raw)
+for origin in [
+    f"http://{DEVLAN_LAN_IP}:5173",
+    f"http://{DEVLAN_LAN_IP}:5174",
+    f"http://{DEVLAN_LAN_IP}:{DEVLAN_PORT}",
+]:
+    if origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(origin)
 
 CORS_ALLOW_CREDENTIALS = True
 
@@ -203,3 +239,6 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REPOSITORIES_ROOT = BASE_DIR / "repositories"
+
+# Periodic background Git repository sync interval in seconds
+REPO_SYNC_INTERVAL_SECONDS = config("REPO_SYNC_INTERVAL_SECONDS", default=15, cast=int)
