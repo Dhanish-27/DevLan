@@ -106,3 +106,58 @@ class RepositoryViewSet(viewsets.ModelViewSet):
 
         data = GitService.get_tree(repository.working_path, branch, folder_path)
         return Response(data)
+
+    @action(detail=True, methods=["post"])
+    def sync(self, request, pk=None):
+        """
+        Trigger an explicit synchronization of the working repository with the bare repository.
+        Supports optional 'branch' and 'force' parameters.
+        """
+        from .services.sync_service import RepositorySyncService, SyncStatus
+
+        repository = self.get_object()
+        branch = request.data.get("branch") or request.query_params.get("branch")
+        force_raw = request.data.get("force", False) or request.query_params.get("force", False)
+        force = force_raw is True or str(force_raw).lower() in ("true", "1")
+
+        result = RepositorySyncService.sync_working_repository(
+            repository.id,
+            branch=branch,
+            force=force,
+        )
+
+        response_status = status.HTTP_200_OK
+        if result.status == SyncStatus.PENDING_LOCAL_CHANGES:
+            response_status = status.HTTP_409_CONFLICT
+        elif result.status in (SyncStatus.SYNC_FAILED, SyncStatus.REPOSITORY_NOT_FOUND):
+            response_status = status.HTTP_400_BAD_REQUEST
+        elif result.status == SyncStatus.LOCKED:
+            response_status = status.HTTP_423_LOCKED
+
+        return Response(result.to_dict(), status=response_status)
+
+    @action(detail=True, methods=["get"])
+    def sync_status(self, request, pk=None):
+        """
+        Retrieve current synchronization status and compare commit states between bare and working repo.
+        """
+        from .services.sync_service import RepositorySyncService
+
+        repository = self.get_object()
+        target_branch = request.query_params.get("branch", repository.default_branch or "main")
+        bare_commit = RepositorySyncService.get_bare_head_commit(repository.bare_path, target_branch)
+        working_commit = RepositorySyncService.get_working_head_commit(repository.working_path)
+
+        data = {
+            "repository_id": repository.id,
+            "target_branch": target_branch,
+            "bare_head_commit": bare_commit,
+            "working_head_commit": working_commit,
+            "is_up_to_date": (bare_commit == working_commit) if (bare_commit and working_commit) else False,
+            "last_synced_at": repository.last_synced_at,
+            "sync_status": repository.sync_status,
+            "last_sync_bare_commit": repository.last_sync_bare_commit,
+            "last_sync_working_commit": repository.last_sync_working_commit,
+            "sync_error": repository.sync_error,
+        }
+        return Response(data)

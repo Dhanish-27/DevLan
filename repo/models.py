@@ -23,6 +23,17 @@ class Repository(models.Model):
     # UI related
     is_favorite = models.BooleanField(default=False)
 
+    # Synchronization status
+    sync_status = models.CharField(
+        max_length=50,
+        default="SYNCED",
+        help_text="Current synchronization state (SYNCED, ALREADY_UP_TO_DATE, PENDING_LOCAL_CHANGES, SYNC_FAILED, LOCKED)"
+    )
+    last_sync_bare_commit = models.CharField(max_length=64, blank=True, null=True)
+    last_sync_working_commit = models.CharField(max_length=64, blank=True, null=True)
+    last_synced_at = models.DateTimeField(blank=True, null=True)
+    sync_error = models.TextField(blank=True, null=True)
+
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

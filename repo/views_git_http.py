@@ -93,18 +93,33 @@ def git_http_backend(request, repo_name, path="", username=None):
                 response[key_clean] = val_clean
 
     # Sync working repository if a successful push occurred
-    if proc.returncode == 0 and "git-receive-pack" in path:
+    is_push = request.method == "POST" and ("git-receive-pack" in path or request.META.get("QUERY_STRING", "").find("git-receive-pack") != -1)
+    if proc.returncode == 0 and response.status_code < 400 and is_push:
         from .models import Repository
-        from .services.git_service import GitService
+        from .services.sync_service import RepositorySyncService
+        import logging
+
+        logger = logging.getLogger("devlan.repo.git_http")
         try:
-            if username:
-                repo_obj = Repository.objects.filter(name=repo_name, owner__username=username).first()
-            else:
-                repo_obj = Repository.objects.filter(name=repo_name).first()
+            # 1. Resolve repo by exact bare_path first
+            repo_obj = Repository.objects.filter(bare_path=str(repo_dir)).first()
+            if not repo_obj:
+                repo_obj = Repository.objects.filter(bare_path__iexact=str(repo_dir)).first()
+
+            # 2. Fallback to name and username/owner
+            if not repo_obj:
+                if username:
+                    repo_obj = Repository.objects.filter(name=repo_name, owner__username=username).first()
+                if not repo_obj:
+                    repo_obj = Repository.objects.filter(name=repo_name).first()
 
             if repo_obj:
-                GitService.sync_working_repository(repo_obj.bare_path, repo_obj.working_path, branch="main")
-        except Exception:
-            pass
+                logger.info(f"[GitHTTP] Push completed successfully for repo {repo_obj.name} (id={repo_obj.id}). Triggering immediate synchronization.")
+                sync_result = RepositorySyncService.sync_working_repository(repo_obj.id)
+                logger.info(f"[GitHTTP] Sync result for repo {repo_obj.id}: {sync_result.status}")
+            else:
+                logger.warning(f"[GitHTTP] Push succeeded but repository record not found for {repo_name} at {repo_dir}")
+        except Exception as e:
+            logger.error(f"[GitHTTP] Error during post-push synchronization for {repo_name}: {e}", exc_info=True)
 
     return response

@@ -33,6 +33,7 @@ class GitService:
             # 1. Create Bare Repository
             # ----------------------------
             bare_repo = Repo.init(bare_path, bare=True)
+            bare_repo.git.symbolic_ref("HEAD", "refs/heads/main")
             with bare_repo.config_writer() as cw:
                 cw.set_value("http", "receivepack", "true")
 
@@ -99,48 +100,21 @@ class GitService:
     @staticmethod
     def setup_post_receive_hook(bare_path: str | Path, working_path: str | Path):
         """
-        Setup post-receive Git hook inside the bare repository so that
-        any push/commit automatically pulls and hard resets the working repository to main.
+        Removes any legacy post-receive hooks to ensure all repository synchronization
+        flows safely through the central RepositorySyncService with proper locking,
+        status tracking, and uncommitted change protection.
         """
         try:
             bare_path = Path(bare_path)
-            working_path = Path(working_path)
             hooks_dir = bare_path / "hooks"
-            hooks_dir.mkdir(parents=True, exist_ok=True)
-
-            post_receive_sh = hooks_dir / "post-receive"
-            post_receive_cmd = hooks_dir / "post-receive.cmd"
-
-            target_posix = working_path.as_posix()
-            sh_content = (
-                "#!/bin/sh\n"
-                "unset GIT_DIR\n"
-                "unset GIT_WORK_TREE\n"
-                f'cd "{target_posix}" || exit\n'
-                "git fetch origin\n"
-                "git checkout main 2>/dev/null || git checkout -b main origin/main\n"
-                "git reset --hard origin/main\n"
-                "git clean -fd\n"
-            )
-            post_receive_sh.write_text(sh_content, encoding="utf-8")
-
-            try:
-                import os
-                os.chmod(post_receive_sh, 0o755)
-            except Exception:
-                pass
-
-            cmd_content = (
-                "@echo off\n"
-                "set GIT_DIR=\n"
-                "set GIT_WORK_TREE=\n"
-                f'cd /d "{working_path.resolve()}"\n'
-                "git fetch origin\n"
-                "git checkout main\n"
-                "git reset --hard origin/main\n"
-                "git clean -fd\n"
-            )
-            post_receive_cmd.write_text(cmd_content, encoding="utf-8")
+            if hooks_dir.exists():
+                for hook_file in ["post-receive", "post-receive.cmd"]:
+                    p = hooks_dir / hook_file
+                    if p.exists():
+                        try:
+                            p.unlink()
+                        except Exception:
+                            pass
         except Exception:
             pass
 
@@ -187,6 +161,10 @@ class GitService:
         path.mkdir(parents=True, exist_ok=True)
 
         repo = Repo.init(path, bare=True)
+        try:
+            repo.git.symbolic_ref("HEAD", "refs/heads/main")
+        except Exception:
+            pass
         # Enable git push over HTTP
         with repo.config_writer() as cw:
             cw.set_value("http", "receivepack", "true")
@@ -266,66 +244,40 @@ class GitService:
         return commits
 
     @staticmethod
-    def sync_working_repository(bare_path: str, working_path: str, branch: str = "main"):
+    def sync_working_repository(bare_path: str, working_path: str, branch: str = "main", force: bool = False):
         """
         Synchronize the working repository with the latest state of the bare repository
-        and ensure it is checked out to the main branch.
+        using the central RepositorySyncService.
         """
+        from .sync_service import RepositorySyncService
+        from repo.models import Repository
+
         try:
-            repo = GitService.open_repository(working_path)
-            repo.remotes.origin.fetch()
+            repo_obj = Repository.objects.filter(bare_path=str(bare_path)).first()
+            if not repo_obj:
+                repo_obj = Repository.objects.filter(working_path=str(working_path)).first()
 
-            local_branches = [b.name for b in repo.branches]
-            if branch in local_branches:
-                if repo.active_branch.name != branch:
-                    repo.git.checkout(branch)
+            if repo_obj:
+                return RepositorySyncService.sync_working_repository(repo_obj, branch=branch, force=force)
             else:
-                try:
-                    repo.git.checkout("-b", branch, f"origin/{branch}")
-                except Exception:
-                    if repo.active_branch.name != branch:
-                        repo.git.checkout(branch)
-
-            repo.git.reset("--hard", f"origin/{branch}")
-            repo.git.clean("-fd")
+                # If no DB object exists yet (e.g. temporary or test repo), open directly
+                repo = GitService.open_repository(working_path)
+                repo.remotes.origin.fetch(prune=True)
+                if not force and GitService.get_status(working_path).get("is_dirty", False):
+                    return None
+                repo.git.reset("--hard", f"origin/{branch}")
+                repo.git.clean("-fd")
+                return None
         except Exception:
             pass
 
     @staticmethod
     def sync_all_repositories(branch: str = "main") -> dict:
         """
-        Synchronize all repositories registered in the database.
-        Uses fast commit hash comparison (bare vs working HEAD) to bypass up-to-date repositories.
+        Synchronize all repositories registered in the database via RepositorySyncService.
         """
-        try:
-            from repo.models import Repository
-        except ImportError:
-            return {"synced": 0, "skipped": 0, "errors": 0}
-
-        synced = 0
-        skipped = 0
-        errors = 0
-
-        try:
-            repos = list(Repository.objects.all())
-        except Exception:
-            return {"synced": 0, "skipped": 0, "errors": 0}
-
-        for repo_obj in repos:
-            try:
-                bare_hash = GitService.get_bare_head_commit(repo_obj.bare_path, branch)
-                working_hash = GitService.get_working_head_commit(repo_obj.working_path)
-
-                if bare_hash and working_hash and bare_hash == working_hash:
-                    skipped += 1
-                    continue
-
-                GitService.sync_working_repository(repo_obj.bare_path, repo_obj.working_path, branch)
-                synced += 1
-            except Exception:
-                errors += 1
-
-        return {"synced": synced, "skipped": skipped, "errors": errors}
+        from .sync_service import RepositorySyncService
+        return RepositorySyncService.sync_all_repositories(branch=branch)
 
     @staticmethod
     def enable_http_receivepack(bare_path: str | Path):

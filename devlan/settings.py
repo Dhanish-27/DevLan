@@ -126,6 +126,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 30,
+        },
     }
 }
 
@@ -240,5 +243,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REPOSITORIES_ROOT = BASE_DIR / "repositories"
 
-# Periodic background Git repository sync interval in seconds
-REPO_SYNC_INTERVAL_SECONDS = config("REPO_SYNC_INTERVAL_SECONDS", default=15, cast=int)
+# Periodic background Git repository sync interval in seconds (default: 30s)
+REPOSITORY_SYNC_INTERVAL = config(
+    "REPOSITORY_SYNC_INTERVAL",
+    default=config("REPO_SYNC_INTERVAL_SECONDS", default=30, cast=int),
+    cast=int,
+)
+REPO_SYNC_INTERVAL_SECONDS = REPOSITORY_SYNC_INTERVAL

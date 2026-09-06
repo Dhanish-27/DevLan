@@ -20,12 +20,22 @@ class RepositorySerializer(serializers.ModelSerializer):
             "default_branch",
             "owner",
             "is_favorite",
+            "sync_status",
+            "last_sync_bare_commit",
+            "last_sync_working_commit",
+            "last_synced_at",
+            "sync_error",
             "created_at",
             "updated_at",
         ]
         read_only_fields = [
             "id",
             "owner",
+            "sync_status",
+            "last_sync_bare_commit",
+            "last_sync_working_commit",
+            "last_synced_at",
+            "sync_error",
             "created_at",
             "updated_at",
         ]
